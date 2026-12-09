@@ -13,6 +13,16 @@ jobs:
     if: vars.ENABLE_DEV == 'TRUE'
     runs-on: ubuntu-slim
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - reader: chromium
+            browser: chromium-headless-shell
+          - reader: webkit
+            browser: webkit
+          - reader: mupdf
+            browser: ''
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -23,23 +33,44 @@ jobs:
           check-latest: true
           cache: npm
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        if: matrix.reader == 'mupdf'
         with:
           version: '0.13.4'
           enable-cache: true
-      - run: uv sync --locked --only-group vrt
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Bootstrap apt-fast and Ubuntu mirrors
+        if: matrix.browser != ''
         run: sudo bash scripts/ci/install-apt-fast.sh
-      - name: Install Playwright OS dependencies with apt-fast
+      - name: Install browser OS dependencies with apt-fast
+        if: matrix.browser != ''
+        env:
+          PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
         run: bash scripts/ci/install-playwright-deps.sh --only imagemagick
-      - name: Install Playwright browsers
-        run: npx --no-install playwright install chromium-headless-shell webkit
-      - run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts
-      - run: npm run test:vrt
+      - name: Install Playwright browser
+        if: matrix.browser != ''
+        env:
+          PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
+        run: npx --no-install playwright install "$PLAYWRIGHT_BROWSER"
+      - name: Install MuPDF smoke dependencies
+        if: matrix.reader == 'mupdf'
+        run: |
+          sudo sh scripts/setup.sh --only imagemagick
+          uv sync --locked --only-group vrt
+      - if: matrix.reader == 'chromium'
+        run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts
+      - name: Compare real EPUB rendering
+        env:
+          EPUB_VRT_READER: ${{ matrix.reader }}
+        run: |
+          if [ "$EPUB_VRT_READER" = mupdf ]; then
+            npm run test:vrt
+          else
+            node --import tsx scripts/vrt/epub-vrt.integration.ts
+          fi
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: ${{ github.event_name == 'pull_request' && format('pr-{0}-epub-vrt-smoke', github.event.pull_request.number) || format('epub-vrt-smoke-{0}', github.run_id) }}
+          name: ${{ github.event_name == 'pull_request' && format('pr-{0}-epub-vrt-smoke-{1}', github.event.pull_request.number, matrix.reader) || format('epub-vrt-smoke-{0}-{1}', github.run_id, matrix.reader) }}
           path: output/epub-vrt-smoke/
           retention-days: 7
           if-no-files-found: warn

@@ -76,19 +76,19 @@ test('クリーンアップは権限を変えず、スケジュール実行と�
 });
 
 test('複数のクローズ済みPRについて、旧形式のZIPと比較画像を含む対応名に完全一致するものを削除する', async () => {
-  const suffixes = ['pdf.pdf', 'print-pdf.pdf', 'epub.epub', 'epub-visual', 'epub-vrt-smoke', 'pdf', 'print-pdf', 'visual-regression', 'vrt-report.json'];
+  const suffixes = ['pdf.pdf', 'print-pdf.pdf', 'epub.epub', 'epub-visual', 'epub-vrt-smoke', 'epub-vrt-smoke-chromium', 'epub-vrt-smoke-webkit', 'epub-vrt-smoke-mupdf', 'pdf', 'print-pdf', 'visual-regression', 'vrt-report.json'];
   const names = [26, 27].flatMap(number => suffixes.map(suffix => `pr-${number}-${suffix}`));
   const f = fixture({artifacts: names.map((name, id) => ({name, id: id + 1}))});
   await f.run();
-  assert.deepEqual(f.deleted, Array.from({length: 18}, (_, i) => i + 1));
-  assert.deepEqual(f.checked, [...Array(9).fill(26), ...Array(9).fill(27), 26, 27]);
+  assert.deepEqual(f.deleted, Array.from({length: suffixes.length * 2}, (_, i) => i + 1));
+  assert.deepEqual(f.checked, [...Array(suffixes.length).fill(26), ...Array(suffixes.length).fill(27), 26, 27]);
 });
 
 test('汎用名、不正な形式、接頭辞・接尾辞の衝突、安全な整数の範囲外の番号を含む名前は選択しない', async () => {
   const names = ['book.pdf', 'book_print.pdf', 'pr-026-pdf.pdf', 'pr-0-pdf.pdf', 'pr--26-pdf.pdf',
     'pr-26-pdf.pdf.backup', 'pr-26-unknown', 'xpr-26-pdf.pdf', 'pr-26-pdf.pdf\n',
     'pr-26-pdf.pdf\r\n', 'pr-26e1-pdf.pdf', 'pr-9007199254740992-pdf.pdf', 'pr-26-pdfXpdf',
-    'epub-vrt-smoke-123', 'pr-026-epub-vrt-smoke', 'pr-0-epub-vrt-smoke', 'pr-26-epub-vrt-smoke.backup', 'xpr-26-epub-vrt-smoke', 'pr-26-epub-vrt-smoke\n', 'book.epub', 'techbook-epub', 'pr-26-epub', 'pr-26-epub.epub.backup', 'pr-026-epub.epub',
+    'epub-vrt-smoke-123', 'pr-026-epub-vrt-smoke', 'pr-0-epub-vrt-smoke', 'pr-26-epub-vrt-smoke.backup', 'pr-26-epub-vrt-smoke-firefox', 'pr-26-epub-vrt-smoke-webkit.backup', 'xpr-26-epub-vrt-smoke', 'pr-26-epub-vrt-smoke\n', 'book.epub', 'techbook-epub', 'pr-26-epub', 'pr-26-epub.epub.backup', 'pr-026-epub.epub',
     'pr-26-epub.epub\n', 'pr-26-epubXepub', 'pr-9007199254740992-epub.epub'];
   const f = fixture({artifacts: names.map((name, id) => ({name, id: id + 1}))});
   await f.run();

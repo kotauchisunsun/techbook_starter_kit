@@ -4,7 +4,11 @@ set -euo pipefail
 export LC_ALL=C
 
 pw=./node_modules/.bin/playwright
-browsers=(chromium-headless-shell webkit)
+case "${PLAYWRIGHT_BROWSER:-both}" in
+  both) browsers=(chromium-headless-shell webkit) ;;
+  chromium-headless-shell|webkit) browsers=("$PLAYWRIGHT_BROWSER") ;;
+  *) echo "Unsupported PLAYWRIGHT_BROWSER" >&2; exit 1 ;;
+esac
 
 # Playwright's supported dry run asks APT what would be installed. On this
 # Playwright version it exits 1 for a missing list; propagate unrelated failures.

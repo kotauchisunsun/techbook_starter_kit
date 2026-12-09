@@ -45,7 +45,7 @@ Secret、Environment variable、`.env`、workflow 内の `env:`、ローカル�
 
 ### ランナーの選び方
 
-原則 `ubuntu-slim` を使います。通常ビルド、コード lint・テスト、追加 EPUB 描画、VRT smoke、通知・清掃は slim です。[slim は 1 CPU の非特権コンテナーで、実行上限は 15 分](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#single-cpu-runners)のため、これらの `timeout-minutes` も 15 以下にします。ブラウザーと OS 依存パッケージはジョブ内で導入します。追加 EPUB 描画と VRT smoke に限り、先に `scripts/ci/install-apt-fast.sh` で Ubuntu ミラーを設定し、`scripts/setup.sh` を `APT_INSTALLER=apt-fast` で実行します（既定は `apt-get`）。`apt-fast received` のCIログで応答元のミラーを確認できます。
+原則 `ubuntu-slim` を使います。通常ビルド、コード lint・テスト、追加 EPUB 描画、VRT smoke、通知・清掃は slim です。[slim は 1 CPU の非特権コンテナーで、実行上限は 15 分](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#single-cpu-runners)のため、これらの `timeout-minutes` も 15 以下にします。ブラウザーと OS 依存パッケージはジョブ内で導入します。追加 EPUB 描画と VRT smoke のブラウザージョブに限り、先に `scripts/ci/install-apt-fast.sh` で Ubuntu ミラーを設定し、`scripts/setup.sh` を `APT_INSTALLER=apt-fast` で実行します（既定は `apt-get`）。`apt-fast received` のCIログで応答元のミラーを確認できます。VRT smoke は Chromium・WebKit・MuPDF を別々のジョブで実行し、ローカルの `npm run test:vrt` は既定で3種類とも検証します。MuPDF ジョブはブラウザーを導入しません。
 
 例外は Docker を使う `docker-build`（`ubuntu-latest`）と変更前後比較の `visual-regression`（`ubuntu-24.04`）です。slim は Docker-in-Docker に対応しないため、フル VM を維持します。長い原稿で通常ビルドや追加描画が 15 分を超える場合は、そのジョブだけフル VM へ変更してください。設定するタイムアウトだけを延長しても slim の上限は延びません。
 

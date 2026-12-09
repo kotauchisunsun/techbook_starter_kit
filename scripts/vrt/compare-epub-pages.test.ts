@@ -130,3 +130,12 @@ test("原稿内容に依存するはみ出しや構文強調の診断は参考�
   modifyReport(after, 'chromium', r => { r.viewports[0].pages[0].diagnostics = [{ type: 'code-overflow' }, { type: 'math-overflow' }, { type: 'unhighlighted-code' }]; });
   assert.deepEqual(compareEpubPages(before, after, diff), { errors: [] });
 });
+
+test("単一リーダーの smoke は他の描画を要求せず、既定の比較は全リーダーを要求する", t => {
+  const {before, after, diff} = fixtures(t);
+  for (const dir of [before, after]) {
+    for (const reader of ['webkit', 'mupdf']) rmSync(join(dir, reader), {recursive: true});
+  }
+  assert.deepEqual(compareEpubPages(before, after, diff, ['chromium']), {errors: []});
+  assert.deepEqual(compareEpubPages(before, after, diff).errors.map(error => error.page), ['EPUB webkit', 'EPUB mupdf']);
+});
