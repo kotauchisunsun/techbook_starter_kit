@@ -3,14 +3,14 @@ name: Test EPUB visual comparison
 on:
   pull_request: {}
   push:
-    branches: [main]
+    branches: [main, ci/playwright-apt-fast]
 
 permissions:
   contents: read
 
 jobs:
   epub-vrt-smoke:
-    if: vars.ENABLE_DEV == 'TRUE'
+    if: vars.ENABLE_DEV == 'TRUE' || github.ref == 'refs/heads/ci/playwright-apt-fast'
     runs-on: ubuntu-slim
     timeout-minutes: 15
     steps:
@@ -26,12 +26,29 @@ jobs:
         with:
           version: '0.13.4'
           enable-cache: true
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends imagemagick
-          uv sync --locked --only-group vrt
-          npm ci
-          npx playwright install --with-deps chromium-headless-shell webkit
+      - run: uv sync --locked --only-group vrt
+      - run: npm ci
+      - name: Install Playwright OS dependencies with apt-fast
+        env:
+          APT_FAST_TRACE: '1'
+        run: bash scripts/ci/install-playwright-deps.sh imagemagick
+      - name: Install Playwright browsers
+        run: npx --no-install playwright install chromium-headless-shell webkit
+      - name: Save apt-fast transfer log
+        if: always()
+        run: |
+          if sudo test -f /tmp/ci-playwright-apt-fast.log; then
+            sudo cp /tmp/ci-playwright-apt-fast.log "${RUNNER_TEMP}/apt-fast.log"
+            sudo chown "$(id -u)" "${RUNNER_TEMP}/apt-fast.log"
+            grep -E 'Host: |HTTP/[0-9.]+ (200|206) ' "${RUNNER_TEMP}/apt-fast.log" | head -80 || true
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: apt-fast-transfers
+          path: ${{ runner.temp }}/apt-fast.log
+          retention-days: 2
+          if-no-files-found: ignore
       - run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts
       - run: npm run test:vrt
       - uses: actions/upload-artifact@v7.0.2
