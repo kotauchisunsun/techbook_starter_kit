@@ -28,8 +28,10 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --only-group vrt
       - run: npm ci
+      - name: Bootstrap apt-fast and Ubuntu mirrors
+        run: sudo bash scripts/ci/install-apt-fast.sh
       - name: Install Playwright OS dependencies with apt-fast
-        run: bash scripts/ci/install-playwright-deps.sh imagemagick
+        run: bash scripts/ci/install-playwright-deps.sh --only imagemagick
       - name: Install Playwright browsers
         run: npx --no-install playwright install chromium-headless-shell webkit
       - run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts

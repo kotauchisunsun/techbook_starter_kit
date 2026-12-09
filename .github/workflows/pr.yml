@@ -151,9 +151,10 @@ jobs:
         with:
           version: '0.13.4'
           enable-cache: true
-      - run: sudo sh scripts/setup.sh
       - run: npm ci
-      - name: Install Playwright OS dependencies with apt-fast
+      - name: Bootstrap apt-fast and Ubuntu mirrors
+        run: sudo bash scripts/ci/install-apt-fast.sh
+      - name: Install EPUB build and Playwright OS dependencies with apt-fast
         run: bash scripts/ci/install-playwright-deps.sh
       - name: Install Playwright browsers
         run: npx --no-install playwright install chromium-headless-shell webkit
