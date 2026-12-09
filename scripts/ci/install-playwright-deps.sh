@@ -33,20 +33,37 @@ _MINSPLITSZ=1M
 _DOWNLOADER='aria2c --no-conf -c -j ${_MAXNUM} -x ${_MAXCONPERSRV} -s ${_SPLITCON} --min-split-size=${_MINSPLITSZ} --uri-selector=inorder --connect-timeout=10 --timeout=25 --max-tries=2 --max-file-not-found=1 --summary-interval=0 --console-log-level=warn ${APT_FAST_TRACE:+--log=/tmp/ci-playwright-apt-fast.log --log-level=debug} -i ${DLLIST}'
 EOF
 
-# Playwright's supported dry run asks APT what would be installed. On this
-# Playwright version it exits 1 for a missing list; propagate unrelated failures.
-status=0
-plan=$("$pw" install-deps --dry-run "${browsers[@]}" 2>&1) || status=$?
-packages=()
-if (( status != 0 )); then
-  header=$(printf '%s\n' "$plan" | sed -nE 's/^Missing system dependencies \(([0-9]+)\):$/\1/p')
-  mapfile -t packages < <(printf '%s\n' "$plan" | sed -nE 's/^  ([a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?)$/\1/p')
-  if [[ "$status" != 1 || -z "$header" || "${#packages[@]}" != "$header" ]]; then
-    printf '%s\n' "$plan" >&2
-    exit "$status"
-  fi
+# Route only Playwright's elevated APT install. The CLI itself still runs
+# unprivileged and decides which packages to install from its locked version.
+if [[ -n "${1:-}" ]]; then
+  sudo env "APT_FAST_TRACE=${APT_FAST_TRACE:-}" /usr/local/bin/apt-fast \
+    install -y --no-install-recommends -o Acquire::ForceHash=SHA256 "$@"
 fi
-printf 'Playwright OS dependency packages to install: %s\n' "${#packages[@]}"
-sudo env "APT_FAST_TRACE=${APT_FAST_TRACE:-}" /usr/local/bin/apt-fast \
-  install -y --no-install-recommends "$@" "${packages[@]}"
-"$pw" install-deps --dry-run "${browsers[@]}"
+mkdir "$scratch/bin"
+cat > "$scratch/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$#" != 4 || "$1" != -- || "$2" != sh || "$3" != -c ]]; then
+  echo "Unexpected Playwright privilege escalation; apt-fast was not used." >&2
+  exit 1
+fi
+exec /usr/bin/sudo -- /usr/bin/env \
+  "PATH=${0%/*}:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  "APT_FAST_TRACE=${APT_FAST_TRACE:-}" /bin/sh -c "$4"
+EOF
+cat > "$scratch/bin/apt-get" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == install ]]; then
+  touch "${0%/*}/apt-fast-used"
+  export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  exec /usr/local/bin/apt-fast install -o Acquire::ForceHash=SHA256 "${@:2}"
+fi
+exec /usr/bin/apt-get "$@"
+EOF
+chmod 0755 "$scratch/bin/sudo" "$scratch/bin/apt-get"
+PATH="$scratch/bin:$PATH" "$pw" install-deps "${browsers[@]}"
+test -f "$scratch/bin/apt-fast-used" || {
+  echo "Playwright did not invoke the apt-fast shim." >&2
+  exit 1
+}
