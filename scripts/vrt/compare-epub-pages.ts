@@ -103,11 +103,14 @@ export function validateRender(directory: string, engine: string) {
   return { identity, images };
 }
 
-export function compareEpubPages(before: string, after: string, diff: string): ComparisonReport {
+export type EpubReader = keyof typeof configurations;
+export const epubReaders = Object.keys(configurations) as EpubReader[];
+
+export function compareEpubPages(before: string, after: string, diff: string, readers: readonly EpubReader[] = epubReaders): ComparisonReport {
   requireCondition(![before, after].some(directory => resolve(directory) === resolve(diff)), 'Diff directory must differ from input directories');
   const errors: Difference[] = [];
   mkdirSync(diff, { recursive: true });
-  for (const engine of Object.keys(configurations)) {
+  for (const engine of readers) {
     let oldRender, newRender;
     try {
       oldRender = validateRender(join(before, engine), engine);

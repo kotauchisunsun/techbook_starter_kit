@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync, readdirSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {delimiter, join, resolve} from 'node:path';
 import rawConfig from '../../vivliostyle.config.js';
 import printConfig from '../../vivliostyle.print.config.js';
 import documentProcessor from '../mermaid.ts';
@@ -110,8 +112,28 @@ test('全形式ビルドとDockerビルドは導入済みツールによるEPUB�
   assert.equal(scripts['check:epub'], 'node --import tsx scripts/epub/check-epub.ts');
   assert.equal(scripts['check:epub:render'], 'node --import tsx scripts/epub/render-epub.ts');
   assert.match(scripts['build:docker'], /npm run build:all && npm run check:pdf -- output\/pdf\/book\.pdf output\/pdf\/book_print\.pdf && npm run check:epub/);
-  assert.match(readFileSync('scripts/setup.sh', 'utf8'), /apt-get install[^\n]+\bepubcheck\b/);
 });
+
+test('setup.sh は既定で apt-get を使い、明示指定の場合だけ apt-fast を使う', {skip: process.platform === 'win32'}, () => {
+  const bin = mkdtempSync(join(tmpdir(), 'setup-test-'));
+  try {
+    writeFileSync(join(bin, 'apt-get'), "#!/bin/sh\nif [ \"$1\" = --print-uris ]; then\n  printf \"'http://archive.ubuntu.com/ubuntu/pool/epubcheck.deb' epubcheck.deb 123 SHA256:%064d\\n\" 0\nelse\n  printf 'apt-get %s\\n' \"$*\"\nfi\n", {mode: 0o755});
+    writeFileSync(join(bin, 'apt-fast'), "#!/bin/sh\nprintf 'apt-fast %s %s\\n' \"$APT_FAST_EXPECTED\" \"$*\"\n", {mode: 0o755});
+    const env = {...process.env, PATH: bin + delimiter + process.env.PATH};
+    const normal = spawnSync('sh', ['scripts/setup.sh'], {env: {...env, APT_INSTALLER: ''}, encoding: 'utf8'});
+    assert.equal(normal.status, 0, normal.stderr);
+    assert.match(normal.stdout, /^apt-get update\napt-get install[^\n]+\bepubcheck\b/m);
+    assert.doesNotMatch(normal.stdout, /^apt-fast /m);
+
+    const fast = spawnSync('sh', ['scripts/setup.sh', '--only', 'epubcheck'], {env: {...env, APT_INSTALLER: 'apt-fast'}, encoding: 'utf8'});
+    assert.equal(fast.status, 0, fast.stderr);
+    assert.match(fast.stdout, /^apt-fast 1 install[^\n]+ epubcheck$/m);
+    assert.doesNotMatch(fast.stdout, /apt-get update|fonts-noto-cjk/);
+  } finally {
+    rmSync(bin, {recursive: true, force: true});
+  }
+});
+
 
 
 test('EPUBの表は規格に準拠したCSSで左揃え・中央揃え・右揃えを維持する', async () => {

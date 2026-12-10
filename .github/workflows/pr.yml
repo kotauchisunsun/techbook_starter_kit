@@ -10,7 +10,7 @@ jobs:
   test:
     if: vars.ENABLE_DEV == 'TRUE'
     runs-on: ubuntu-slim
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -18,7 +18,7 @@ jobs:
           node-version: '24'
           check-latest: true
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.13.4'
@@ -151,10 +151,14 @@ jobs:
         with:
           version: '0.13.4'
           enable-cache: true
+      - run: npm ci
+      - name: Bootstrap apt-fast and Ubuntu mirrors
+        run: sudo bash scripts/ci/install-apt-fast.sh
+      - name: Install EPUB build and Playwright OS dependencies with apt-fast
+        run: bash scripts/ci/install-playwright-deps.sh
+      - name: Install Playwright browsers
+        run: npx --no-install playwright install chromium-headless-shell webkit
       - run: |
-          sudo sh scripts/setup.sh
-          npm ci
-          npx playwright install --with-deps chromium-headless-shell webkit
           uv sync --locked --only-group vrt
           npm run test:python
       - name: Build EPUB visual fixtures

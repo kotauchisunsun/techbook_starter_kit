@@ -2,10 +2,11 @@ import type {ComparisonReport} from './types.ts';
 // Real reader smoke test. No dependency on the template author's manuscript.
 // Run with npm run test:vrt after installing Playwright browsers and ImageMagick.
 import assert from 'node:assert/strict';
-import {mkdir, writeFile, readFile} from 'node:fs/promises';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import JSZip from 'jszip';
+import {compareEpubPages, epubReaders} from './compare-epub-pages.ts';
 
 const root = resolve(process.argv[2] || 'output/epub-vrt-smoke');
 await mkdir(root, {recursive: true});
@@ -26,21 +27,31 @@ function run(command: string, args: string[], expected = 0) {
   const result = spawnSync(command, args, {stdio: 'inherit'});
   assert.equal(result.status, expected, `${command} ${args.join(' ')}: ${result.error?.message || ''}`);
 }
+const requested = process.env.EPUB_VRT_READER;
+const readers = requested ? epubReaders.filter(reader => reader === requested) : epubReaders;
+assert(readers.length > 0, 'Unsupported EPUB_VRT_READER: ' + requested);
 const original = await fixture('original', '#000000');
 const changed = await fixture('changed', '#ff0000');
 for (const [side, input] of [['before', original], ['after', original], ['changed', changed]]) {
-  for (const browser of ['chromium', 'webkit']) {
-    run('npm', ['run', 'check:epub:render', '--', input, join(root, side, browser), `--browser=${browser}`, '--baseline']);
+  for (const reader of readers) {
+    if (reader === 'mupdf') {
+      run(process.env.EPUB_VRT_PYTHON || 'python', ['scripts/epub/render-epub-mupdf.py', input, join(root, side, reader)]);
+    } else {
+      run('npm', ['run', 'check:epub:render', '--', input, join(root, side, reader), '--browser=' + reader, '--baseline']);
+    }
   }
-  run(process.env.EPUB_VRT_PYTHON || 'python', ['scripts/epub/render-epub-mupdf.py', input, join(root, side, 'mupdf')]);
 }
-run(process.execPath, ['--import', 'tsx', 'scripts/vrt/compare-epub-pages.ts', join(root, 'before'), join(root, 'after'), join(root, 'same-diff'), join(root, 'same-report.json')]);
-run(process.execPath, ['--import', 'tsx', 'scripts/vrt/compare-epub-pages.ts', join(root, 'before'), join(root, 'changed'), join(root, 'changed-diff'), join(root, 'changed-report.json')], 1);
-
-const {errors: differences}: ComparisonReport = JSON.parse(await readFile(join(root, 'changed-report.json'), 'utf8'));
-for (const reader of ['chromium', 'webkit', 'mupdf']) {
-  assert(differences.some(error => error.page?.startsWith(`EPUB ${reader}/`) && /pixels changed/.test(error.reason) && error.images?.diff), `${reader} must detect a real pixel difference`);
+async function compare(name: string, after: string): Promise<ComparisonReport> {
+  const report = compareEpubPages(join(root, 'before'), join(root, after), join(root, name + '-diff'), readers);
+  await writeFile(join(root, name + '-report.json'), JSON.stringify(report, null, 2) + '\n');
+  return report;
+}
+const same = await compare('same', 'after');
+assert.deepEqual(same.errors, [], 'Identical input must have no visual differences');
+const {errors: differences} = await compare('changed', 'changed');
+for (const reader of readers) {
+  assert(differences.some(error => error.page?.startsWith('EPUB ' + reader + '/') && /pixels changed/.test(error.reason) && error.images?.diff), reader + ' must detect a real pixel difference');
 }
 assert(differences.every(error => /pixels changed/.test(error.reason)), 'A rendering failure must not satisfy the deliberate-change smoke test');
 
-console.log("実 EPUB リーダー: 同一内容の繰り返し描画は一致し、意図的な表示変更は比較に失敗する。");
+console.log('実 EPUB リーダー (' + readers.join(', ') + '): 同一内容は一致し、意図的な変更の差分を検出。');
