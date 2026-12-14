@@ -101,13 +101,25 @@ test("EPUBは独立してビルドした両ソースに同じhead側リーダー
   assert.match(epub.run, /techbook-epub-vrt sh scripts\/vrt\/run-epub-vrt.sh/);
   assert.match(setup, /node --import tsx scripts\/vrt\/run-epub-vrt.ts/);
   assert.equal(job.steps.find(s => s.name === 'Combine PDF and EPUB results')!.if, 'always()');
-  const smoke = yaml.load(readFileSync('.github/workflows/epub-vrt-smoke.yml', 'utf8')) as Workflow;
-  assert.deepEqual(smoke.permissions, {contents: 'read'});
-  assert.equal(smoke.on.pull_request, undefined);
-  assert.deepEqual(smoke.on, {push: {branches: ['main']}});
+});
+
+test('PRでは保守CIで通常テストを通過した後だけ、独立した test-vrt を実行する', () => {
+  assert.equal(existsSync('.github/workflows/epub-vrt-smoke.yml'), false);
   const pr = yaml.load(readFileSync('.github/workflows/pr.yml', 'utf8')) as Workflow;
+  assert.deepEqual(pr.permissions, {contents: 'read'});
   assert.equal(pr.jobs['epub-visual'], undefined);
-  assert.ok(smoke.jobs['epub-vrt-smoke'].steps.some(s => s.run?.includes('npm run test:vrt')));
+  const vrt = pr.jobs['test-vrt'];
+  assert.equal(vrt.if, "vars.ENABLE_DEV == 'TRUE'");
+  assert.equal(vrt.needs, 'test');
+  assert.equal(vrt['runs-on'], 'ubuntu-slim');
+  const apt = vrt.steps.findIndex(s => s.uses === './.github/actions/apt-fast-cache');
+  const deps = vrt.steps.findIndex(s => s.run?.includes('install-playwright-deps.sh --only imagemagick'));
+  const browsers = vrt.steps.findIndex(s => s.run === 'npx --no-install playwright install chromium-headless-shell webkit');
+  const verify = vrt.steps.findIndex(s => s.run === 'npm run test:vrt');
+  assert.ok(apt >= 0 && apt < deps && deps < browsers && browsers < verify);
+  assert.equal(vrt.steps[deps].env.APT_FAST_DEB_CACHE, '${{ steps.apt-cache.outputs.cache-dir }}');
+  assert.equal(vrt.steps[verify].env?.EPUB_VRT_READER, undefined);
+  assert.equal(pr.jobs.build.needs, undefined);
 });
 
 test("ホスト側のレポート統合と代替処理はDocker出力に書き込まず、ランナーの一時領域を使う", t => {

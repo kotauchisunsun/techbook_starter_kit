@@ -8,8 +8,7 @@ const load = (file: string) => yaml.load(readFileSync(`.github/workflows/${file}
 const workflows = Object.fromEntries(readdirSync('.github/workflows').map(file => [file.replace(/\.yml$/, ''), load(file.replace(/\.yml$/, ''))]));
 const maintenance: Record<string, string[]> = {
   build: ['test'],
-  pr: ['test', 'docker-build'],
-  'epub-vrt-smoke': ['epub-vrt-smoke'],
+  pr: ['test', 'test-vrt', 'docker-build'],
   'visual-regression': ['pdf-vrt', 'epub-vrt', 'visual-regression'],
   'vrt-report': ['report'],
 };
