@@ -56,7 +56,8 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          npx playwright install --with-deps chromium-headless-shell
+          PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only
+          npx --no-install playwright install chromium-headless-shell
       - name: Lint manuscripts
         id: lint
         run: |
