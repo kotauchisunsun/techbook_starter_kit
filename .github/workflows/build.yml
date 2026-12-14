@@ -53,11 +53,15 @@ jobs:
           node-version: '24'
           check-latest: true
           cache: npm
-      - name: Bootstrap apt-fast and Ubuntu mirrors
-        run: sudo bash scripts/ci/install-apt-fast.sh
+      - uses: ./.github/actions/apt-fast-cache
+        id: apt-cache
       - name: Install fonts and publication tools
-        run: sudo env APT_INSTALLER=apt-fast sh scripts/setup.sh
+        env:
+          APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
+        run: sudo env APT_FAST_DEB_CACHE="$APT_FAST_DEB_CACHE" APT_INSTALLER=apt-fast sh scripts/setup.sh
       - name: Install dependencies
+        env:
+          APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
         run: |
           npm ci
           PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only

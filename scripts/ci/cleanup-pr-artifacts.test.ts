@@ -287,7 +287,7 @@ test('アップロード用コピーは実際のPR固有名を使い、PDF・EPU
         assert.deepEqual(readFileSync(join(root, `tmp/pr-artifacts/pr-${number}-${suffix}`)), readFileSync(join(root, `output/${source}`)));
       }
     }
-    assert.equal((text.match(/retention-days: 7/g) || []).length, 3);
+    assert.equal((text.match(/retention-days: 7/g) || []).length, 4);
     assert.equal((text.match(/archive: false/g) || []).length, 3);
     assert.match(text, /path: \$\{\{ runner.temp \}\}\/pr-artifacts\/pr-\$\{\{ github.event.pull_request.number \}\}-pdf.pdf/);
     assert.match(text, /path: \$\{\{ runner.temp \}\}\/pr-artifacts\/pr-\$\{\{ github.event.pull_request.number \}\}-print-pdf.pdf/);
