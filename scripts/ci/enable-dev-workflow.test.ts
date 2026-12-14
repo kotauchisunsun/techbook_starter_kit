@@ -8,9 +8,9 @@ const load = (file: string) => yaml.load(readFileSync(`.github/workflows/${file}
 const workflows = Object.fromEntries(readdirSync('.github/workflows').map(file => [file.replace(/\.yml$/, ''), load(file.replace(/\.yml$/, ''))]));
 const maintenance: Record<string, string[]> = {
   build: ['test'],
-  pr: ['test', 'epub-visual', 'docker-build'],
+  pr: ['test', 'docker-build'],
   'epub-vrt-smoke': ['epub-vrt-smoke'],
-  'visual-regression': ['visual-regression'],
+  'visual-regression': ['pdf-vrt', 'epub-vrt', 'visual-regression'],
   'vrt-report': ['report'],
 };
 const writing: Record<string, string[]> = {
@@ -124,7 +124,8 @@ test('テスト・出版ビルド・描画・Dockerの実行環境をNode.js 24�
 
 test('Dockerが必要なジョブだけフルVMを使い、それ以外は15分以内のslimを使う', () => {
   for (const [file, workflow] of Object.entries(workflows)) for (const [name, job] of Object.entries(workflow.jobs)) {
-    const docker = (file === 'pr' && name === 'docker-build') || file === 'visual-regression';
+    const docker = (file === 'pr' && name === 'docker-build') ||
+      (file === 'visual-regression' && ['pdf-vrt', 'epub-vrt'].includes(name));
     if (docker) {
       assert.match(job['runs-on'], /^ubuntu-(latest|24\.04)$/);
       assert.ok(job.steps.some(step => /docker (build|run)|npm run build:docker/.test(step.run ?? '')));

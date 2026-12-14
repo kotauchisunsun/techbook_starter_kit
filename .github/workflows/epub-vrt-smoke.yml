@@ -1,7 +1,6 @@
 name: Test EPUB visual comparison
 
 on:
-  pull_request: {}
   push:
     branches: [main]
 
@@ -39,7 +38,6 @@ jobs:
           enable-cache: true
       - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Bootstrap apt-fast and Ubuntu mirrors
-        if: matrix.browser != ''
         run: sudo bash scripts/ci/install-apt-fast.sh
       - name: Install browser OS dependencies with apt-fast
         if: matrix.browser != ''
@@ -54,7 +52,7 @@ jobs:
       - name: Install MuPDF smoke dependencies
         if: matrix.reader == 'mupdf'
         run: |
-          sudo sh scripts/setup.sh --only imagemagick
+          sudo env APT_INSTALLER=apt-fast sh scripts/setup.sh --only imagemagick
           uv sync --locked --only-group vrt
       - if: matrix.reader == 'chromium'
         run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts
@@ -70,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: ${{ github.event_name == 'pull_request' && format('pr-{0}-epub-vrt-smoke-{1}', github.event.pull_request.number, matrix.reader) || format('epub-vrt-smoke-{0}-{1}', github.run_id, matrix.reader) }}
+          name: epub-vrt-smoke-${{ github.run_id }}-${{ matrix.reader }}
           path: output/epub-vrt-smoke/
           retention-days: 7
           if-no-files-found: warn

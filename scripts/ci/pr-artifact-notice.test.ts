@@ -117,8 +117,8 @@ test('PDF・EPUBワークフローは個別のアップロードIDとURLを渡�
 test('すべてのPRアップロードは7日間保持し、PDF・EPUBの直接ダウンロードとPR以外の保持期間を維持する', () => {
   const pdf = readFileSync('.github/workflows/pr.yml', 'utf8');
   const vrt = readFileSync('.github/workflows/visual-regression.yml', 'utf8');
-  assert.equal((pdf.match(/retention-days: 7/g) || []).length, 4);
-  assert.equal((vrt.match(/retention-days: 7/g) || []).length, 2);
+  assert.equal((pdf.match(/retention-days: 7/g) || []).length, 3);
+  assert.equal((vrt.match(/retention-days: 7/g) || []).length, 4);
   assert.doesNotMatch(pdf + vrt, /retention-days: 3/);
   assert.equal((pdf.match(/archive: false/g) || []).length, 3);
   assert.match(pdf, /PDF_ID: \$\{\{ steps.pdf.outputs.artifact-id \}\}/);
