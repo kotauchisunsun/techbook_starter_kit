@@ -8,21 +8,17 @@ permissions:
   contents: read
 
 jobs:
-  visual-regression:
+  pdf-vrt:
     if: >-
       vars.ENABLE_DEV == 'TRUE' &&
       contains(github.event.pull_request.labels.*.name, 'vrt') &&
       (github.event.action != 'labeled' || github.event.label.name == 'vrt')
-    # Keep concurrency inside the eligible job: unrelated labels must not cancel VRT.
+    # Ignore unrelated label events without cancelling an eligible job.
     concurrency:
       group: pdf-vrt-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    # Both comparison pipelines use Docker; ubuntu-slim cannot run them.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    permissions:
-      contents: read
-      actions: read
     env:
       CI: true
     steps:
@@ -35,17 +31,6 @@ jobs:
         run: |
           baseline=$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")
           git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
-      # Install before Docker creates anonymous node_modules mount points.
-      # This keeps the host directory runner-owned for report combining.
-      - uses: actions/setup-node@v7.1.0
-        if: always()
-        with:
-          node-version: '24'
-          check-latest: true
-          cache: npm
-      - name: Install host report dependencies
-        if: always()
-        run: npm ci
       - name: Build, render, and compare PDFs in Docker
         run: |
           docker run --rm --pull=always \
@@ -70,8 +55,39 @@ jobs:
               sh scripts/pdf/render-pdf-pages.sh output/pdf output/visual/after
               node --import tsx scripts/vrt/compare-pdf-pages.ts output/visual/before output/visual/after output/visual/diff output/visual/pdf-report.json
             '
-      - name: Build, render, and compare EPUBs in Docker
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
+        with:
+          name: vrt-input-pdf
+          path: output/visual/
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+
+  epub-vrt:
+    if: >-
+      vars.ENABLE_DEV == 'TRUE' &&
+      contains(github.event.pull_request.labels.*.name, 'vrt') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'vrt')
+    # Ignore unrelated label events without cancelling an eligible job.
+    concurrency:
+      group: epub-vrt-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CI: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the comparison baseline
+        run: |
+          baseline=$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
+      - name: Build, render, and compare EPUBs in Docker
         run: |
           docker build --pull -t techbook-epub-vrt - < scripts/vrt/epub-vrt.Dockerfile
           docker run --rm \
@@ -81,12 +97,49 @@ jobs:
             -v /work/current/node_modules \
             -v /work/baseline/node_modules \
             -w /work/current techbook-epub-vrt sh scripts/vrt/run-epub-vrt.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: vrt-input-epub
+          path: output/visual/
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+
+  # Keep the job name and artifact names used by the trusted PR reporter.
+  visual-regression:
+    needs: [pdf-vrt, epub-vrt]
+    if: >-
+      ${{ !cancelled() &&
+          needs.pdf-vrt.result != 'cancelled' && needs.epub-vrt.result != 'cancelled' &&
+          needs.pdf-vrt.result != 'skipped' && needs.epub-vrt.result != 'skipped' }}
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: npm
+      - name: Install host report dependencies
+        run: npm ci
+      - name: Download PDF and EPUB results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vrt-input-*
+          path: output/visual/
+          merge-multiple: true
       - name: Combine PDF and EPUB results
         if: always()
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        # Docker outputs can be root-owned; host writes belong in runner temp.
         run: node --import tsx scripts/vrt/combine-vrt-reports.ts output/visual "$RUNNER_TEMP/vrt-report/pr-${PR_NUMBER}-vrt-report.json"
+      - name: Check both VRT job results
+        if: ${{ !cancelled() && (needs.pdf-vrt.result != 'success' || needs.epub-vrt.result != 'success') }}
+        run: exit 1
       - uses: actions/upload-artifact@v7.0.2
         id: visual
         if: failure()
