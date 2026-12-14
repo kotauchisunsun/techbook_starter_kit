@@ -24,5 +24,5 @@ if (( status != 0 )); then
   fi
 fi
 printf 'Playwright OS dependency packages to install: %s\n' "${#packages[@]}"
-sudo env APT_INSTALLER=apt-fast sh scripts/setup.sh "$@" "${packages[@]}"
+sudo env APT_FAST_DEB_CACHE="${APT_FAST_DEB_CACHE:-}" APT_INSTALLER=apt-fast sh scripts/setup.sh "$@" "${packages[@]}"
 "$pw" install-deps --dry-run "${browsers[@]}"

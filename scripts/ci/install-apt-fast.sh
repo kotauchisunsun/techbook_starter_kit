@@ -32,6 +32,7 @@ curl --fail --silent --show-error --location --retry 2 --max-time 30 \
 printf '%s  %s\n' 9a00203a37ce14df80be8ef65da64c5de1880ce07c80e614b6481f6a282fa40b \
   "$scratch/apt-fast" | sha256sum --check
 install -m 0755 "$scratch/apt-fast" /usr/local/bin/apt-fast
+install -D -m 0755 "$(dirname -- "${BASH_SOURCE[0]}")/apt-fast-deb-cache.sh" /usr/local/libexec/techbook-apt-fast-deb-cache
 
 cat > /usr/local/etc/apt-fast.conf <<'EOF'
 # Alternate pool URLs; package hashes still come from the signed APT index.
@@ -84,6 +85,6 @@ print_apt_fast_hosts() {
   ' "$DLLIST.network" | sort
 }
 
-# Keep aria2c the first command name: apt-fast uses it to detect SHA support.
-_DOWNLOADER='aria2c --no-conf -c -j ${_MAXNUM} -x ${_MAXCONPERSRV} -s ${_SPLITCON} --min-split-size=${_MINSPLITSZ} --uri-selector=inorder --connect-timeout=8 --timeout=20 --max-tries=5 --retry-wait=1 --summary-interval=0 --console-log-level=warn --log="${DLLIST}.network" --log-level=info -i "$(prepare_apt_fast_uris && printf "%s" "$DLLIST.rotated")"; result=$?; if [ -f "$DLLIST.network" ]; then print_apt_fast_hosts; fi; if [ "$result" != 0 ]; then printf "apt-fast aria2 failed (%s); not falling back silently\n" "$result" >&2; exit "$result"; fi'
+# The first token must be aria2c for apt-fast's checksum capability probe.
+_DOWNLOADER='aria2c -v >/dev/null || exit $?; prepare_apt_fast_uris || exit $?; plan="$DLLIST.rotated"; if [ -n "${APT_FAST_DEB_CACHE:-}" ]; then /usr/local/libexec/techbook-apt-fast-deb-cache restore "$plan" "$APT_FAST_DEB_CACHE" > "$DLLIST.misses" || exit $?; plan="$DLLIST.misses"; fi; if [ -s "$plan" ]; then aria2c --no-conf -c -j ${_MAXNUM} -x ${_MAXCONPERSRV} -s ${_SPLITCON} --min-split-size=${_MINSPLITSZ} --uri-selector=inorder --connect-timeout=8 --timeout=20 --max-tries=5 --retry-wait=1 --summary-interval=0 --console-log-level=warn --log="${DLLIST}.network" --log-level=info -i "$plan"; result=$?; if [ -f "$DLLIST.network" ]; then print_apt_fast_hosts; fi; if [ "$result" != 0 ]; then printf "apt-fast aria2 failed (%s); not falling back silently\n" "$result" >&2; exit "$result"; fi; if [ -n "${APT_FAST_DEB_CACHE:-}" ]; then /usr/local/libexec/techbook-apt-fast-deb-cache save "$plan" "$APT_FAST_DEB_CACHE" || exit $?; fi; fi'
 EOF
