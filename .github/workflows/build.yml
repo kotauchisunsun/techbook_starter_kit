@@ -68,7 +68,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/apt-fast-debs
-          key: apt-fast-deb-v1-noble-${{ runner.arch }}-${{ steps.apt-index.outputs.digest }}-${{ hashFiles('package-lock.json', 'scripts/setup.sh', 'scripts/ci/install-playwright-deps.sh') }}
+          key: apt-fast-deb-v1-noble-${{ runner.arch }}-${{ steps.apt-index.outputs.digest }}-${{ hashFiles('scripts/setup.sh', 'scripts/ci/install-playwright-deps.sh') }}
           restore-keys: apt-fast-deb-v1-noble-${{ runner.arch }}-
       - name: Install fonts and publication tools
         run: sudo env APT_FAST_DEB_CACHE="$RUNNER_TEMP/apt-fast-debs" APT_INSTALLER=apt-fast sh scripts/setup.sh
