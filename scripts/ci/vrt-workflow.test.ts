@@ -8,7 +8,9 @@ import {spawnSync} from 'node:child_process';
 import yaml from 'js-yaml';
 const workflow = yaml.load(readFileSync('.github/workflows/visual-regression.yml', 'utf8')) as Workflow;
 const job = workflow.jobs['visual-regression'];
-const condition = job.if.replace('github.event.pull_request.labels.*.name', 'github.event.pull_request.labels.map(label => label.name)');
+const pdfJob = workflow.jobs['pdf-vrt'];
+const epubJob = workflow.jobs['epub-vrt'];
+const condition = pdfJob.if.replace('github.event.pull_request.labels.*.name', 'github.event.pull_request.labels.map(label => label.name)');
 const eligible = new Function('github', 'contains', 'vars', `return ${condition}`);
 function accepts(action: string, labels: string[], changedLabel?: string, author = 'human', fork = false, enableDev = 'TRUE') {
   if (!workflow.on.pull_request.types.includes(action)) return false;
@@ -39,17 +41,35 @@ test('保守CI無効時はvrtラベル付きのPRや後続プッシュでもVRT�
 });
 test('無関係なラベルは実行中のVRTをキャンセルせず、同じPRのジョブだけが同時実行制御を共有する', () => {
   assert.equal(workflow.concurrency, undefined);
-  assert.equal(job.concurrency.group, 'pdf-vrt-${{ github.event.pull_request.number }}');
-  assert.equal(job.concurrency['cancel-in-progress'], true);
-  assert.equal(job['timeout-minutes'], 90);
+  for (const [format, render] of [['pdf', pdfJob], ['epub', epubJob]] as const) {
+    assert.equal(render.if, pdfJob.if);
+    assert.equal(render.needs, undefined);
+    assert.equal(render.concurrency.group, format + '-vrt-${{ github.event.pull_request.number }}');
+    assert.equal(render.concurrency['cancel-in-progress'], true);
+    assert.equal(render['timeout-minutes'], 90);
+  }
+  assert.deepEqual(job.needs, ['pdf-vrt', 'epub-vrt']);
+  const condition = job.if.replace(/needs\.([\w-]+)\.result/g, (_match, name: string) => `needs[${JSON.stringify(name)}].result`);
+  const aggregate = new Function('vars', 'needs', 'cancelled', `return (${condition});`);
+  for (const pdf of ['success', 'failure', 'cancelled', 'skipped']) {
+    for (const epub of ['success', 'failure', 'cancelled', 'skipped']) {
+      const needs = {'pdf-vrt': {result: pdf}, 'epub-vrt': {result: epub}};
+      const expected = [pdf, epub].every(result => ['success', 'failure'].includes(result));
+      assert.equal(aggregate({ENABLE_DEV: 'TRUE'}, needs, () => false), expected, pdf + '/' + epub);
+      assert.equal(aggregate({ENABLE_DEV: 'TRUE'}, needs, () => true), false);
+      assert.equal(aggregate({ENABLE_DEV: 'FALSE'}, needs, () => false), false);
+    }
+  }
 });
 test('信頼できないPRのビルドは読み取り専用権限を使い、チェックアウトの認証情報を保持しない', () => {
   assert.deepEqual(workflow.permissions, {contents: 'read'});
-  assert.deepEqual(job.permissions, {contents: 'read', actions: 'read'});
-  assert.equal(job.steps[0].with['persist-credentials'], false);
-  assert.equal(job.steps[0].with.ref, '${{ github.event.pull_request.head.sha }}');
   assert.equal(workflow.on.pull_request_target, undefined);
-  assert.equal(job.steps.some(s => /sticky-pull-request-comment|github-script/.test(s.uses || '')), false);
+  for (const stepJob of [pdfJob, epubJob, job]) {
+    assert.equal(stepJob.permissions, undefined, 'Inherit the workflow read-only token.');
+    assert.equal(stepJob.steps[0].with['persist-credentials'], false);
+    assert.equal(stepJob.steps[0].with.ref, '${{ github.event.pull_request.head.sha }}');
+    assert.equal(stepJob.steps.some(s => /sticky-pull-request-comment|github-script/.test(s.uses || '')), false);
+  }
 });
 test("Dependabot設定はトークンを使うラベル付けワークフローではなく、vrtを直接指定する", () => {
   const config = yaml.load(readFileSync('.github/dependabot.yml', 'utf8')) as {updates: {labels: string[]; schedule: {interval: string}}[]};
@@ -58,7 +78,7 @@ test("Dependabot設定はトークンを使うラベル付けワークフロー�
   assert.equal(existsSync('.github/workflows/dependabot-visual-regression.yml'), false);
 });
 test("baselineとcurrentのPDF比較、300dpi、診断用アーティファクトの7日間保持を維持する", () => {
-  const build = job.steps.find(s => s.name === 'Build, render, and compare PDFs in Docker')!.run;
+  const build = pdfJob.steps.find(s => s.name === 'Build, render, and compare PDFs in Docker')!.run;
   for (const command of ['npm ci', 'npm run build', 'npm run build:print', 'npm run check:pdf',
     'scripts/pdf/render-pdf-pages.sh', 'scripts/vrt/compare-pdf-pages.ts']) assert.ok(build.includes(command));
   assert.match(readFileSync('scripts/pdf/render-pdf-pages.sh', 'utf8'), /-r 300/);
@@ -72,8 +92,8 @@ test("baselineとcurrentのPDF比較、300dpi、診断用アーティファク�
 });
 
 test("EPUBは独立してビルドした両ソースに同じhead側リーダーを使い、失敗結果を集約する", () => {
-  const epub = job.steps.find(s => s.name === 'Build, render, and compare EPUBs in Docker')!;
-  assert.equal(epub.if, '${{ !cancelled() }}');
+  const epub = epubJob.steps.find(s => s.name === 'Build, render, and compare EPUBs in Docker')!;
+  assert.equal(epub.if, undefined);
   assert.match(epub.run, /scripts\/vrt\/run-epub-vrt.sh/);
   const setup = readFileSync('scripts/vrt/run-epub-vrt.sh', 'utf8');
   assert.match(setup, /uv sync --locked --only-group vrt/);
@@ -83,6 +103,10 @@ test("EPUBは独立してビルドした両ソースに同じhead側リーダー
   assert.equal(job.steps.find(s => s.name === 'Combine PDF and EPUB results')!.if, 'always()');
   const smoke = yaml.load(readFileSync('.github/workflows/epub-vrt-smoke.yml', 'utf8')) as Workflow;
   assert.deepEqual(smoke.permissions, {contents: 'read'});
+  assert.equal(smoke.on.pull_request, undefined);
+  assert.deepEqual(smoke.on, {push: {branches: ['main']}});
+  const pr = yaml.load(readFileSync('.github/workflows/pr.yml', 'utf8')) as Workflow;
+  assert.equal(pr.jobs['epub-visual'], undefined);
   assert.ok(smoke.jobs['epub-vrt-smoke'].steps.some(s => s.run?.includes('npm run test:vrt')));
 });
 
@@ -104,17 +128,24 @@ test("ホスト側のレポート統合と代替処理はDocker出力に書き�
   assert.equal(readFileSync(output, 'utf8'), original);
 });
 
-test('コンテナー制御とホスト側レポート集約の前にtsxを導入する', () => {
+test('描画ジョブの成果物を集約ジョブで取得し、tsxでレポートを統合する', () => {
   const setup = readFileSync('scripts/vrt/run-epub-vrt.sh', 'utf8');
   assert.ok(setup.indexOf('npm ci') < setup.indexOf('node --import tsx'));
   const install = job.steps.findIndex(s => s.name === 'Install host report dependencies');
   const combine = job.steps.findIndex(s => s.name === 'Combine PDF and EPUB results');
   assert.ok(install >= 0 && install < combine);
-  const dockerSteps = job.steps.flatMap((step, index) => step.run?.includes('docker run') ? [index] : []);
-  assert.equal(dockerSteps.length, 2);
-  assert.ok(dockerSteps.every(index => install < index), 'Host npm ci must precede Docker anonymous volume mount creation');
-  assert.equal(job.steps[install].if, 'always()');
+  for (const [format, render] of [['pdf', pdfJob], ['epub', epubJob]] as const) {
+    assert.equal(render.steps.filter(step => step.run?.includes('docker run')).length, 1);
+    const uploads = render.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
+    assert.equal(uploads.length, 1);
+    assert.equal(uploads[0].with.name, 'vrt-input-' + format);
+    assert.equal(uploads[0].with['retention-days'], 7);
+    assert.equal(uploads[0].if, '${{ !cancelled() }}');
+  }
+  const download = job.steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.ok(download >= 0 && download < combine);
+  assert.match(JSON.stringify(job.steps[download].with), /vrt-input-\*/);
   assert.equal(job.steps[install].run, 'npm ci');
-  assert.ok(job.steps.slice(0, install).some(s => s.uses?.startsWith('actions/setup-node@') && s.with['node-version'] === '24' && s.if === 'always()'));
+  assert.ok(job.steps.slice(0, install).some(s => s.uses?.startsWith('actions/setup-node@') && s.with['node-version'] === '24'));
   assert.match(job.steps[combine].run, /node --import tsx scripts\/vrt\/combine-vrt-reports\.ts/);
 });

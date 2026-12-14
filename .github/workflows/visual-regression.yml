@@ -110,10 +110,11 @@ jobs:
   visual-regression:
     needs: [pdf-vrt, epub-vrt]
     if: >-
-      ${{ !cancelled() &&
-          needs.pdf-vrt.result != 'cancelled' && needs.epub-vrt.result != 'cancelled' &&
-          needs.pdf-vrt.result != 'skipped' && needs.epub-vrt.result != 'skipped' }}
+      vars.ENABLE_DEV == 'TRUE' && !cancelled() &&
+      needs.pdf-vrt.result != 'cancelled' && needs.epub-vrt.result != 'cancelled' &&
+      needs.pdf-vrt.result != 'skipped' && needs.epub-vrt.result != 'skipped'
     runs-on: ubuntu-slim
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
