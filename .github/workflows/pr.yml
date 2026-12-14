@@ -49,30 +49,18 @@ jobs:
           node-version: '24'
           check-latest: true
           cache: npm
-      - name: Bootstrap apt-fast and Ubuntu mirrors
-        run: sudo bash scripts/ci/install-apt-fast.sh
-      - name: Fingerprint Ubuntu package indices
-        id: apt-index
-        shell: bash
-        run: |
-          export LC_ALL=C
-          set -- /var/lib/apt/lists/*InRelease
-          test -f "$1"
-          mkdir -p "$RUNNER_TEMP/apt-fast-debs"
-          printf 'digest=%s\n' "$(sha256sum "$@" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Cache apt-fast deb archives
-        uses: actions/cache@v5
-        with:
-          path: ${{ runner.temp }}/apt-fast-debs
-          key: apt-fast-deb-v1-noble-${{ runner.arch }}-${{ steps.apt-index.outputs.digest }}-${{ hashFiles('scripts/setup.sh', 'scripts/ci/install-playwright-deps.sh') }}
-          restore-keys: apt-fast-deb-v1-noble-${{ runner.arch }}-
+      - uses: ./.github/actions/apt-fast-cache
+        id: apt-cache
       - name: Install fonts and publication tools
-        run: sudo env APT_FAST_DEB_CACHE="$RUNNER_TEMP/apt-fast-debs" APT_INSTALLER=apt-fast sh scripts/setup.sh
+        env:
+          APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
+        run: sudo env APT_FAST_DEB_CACHE="$APT_FAST_DEB_CACHE" APT_INSTALLER=apt-fast sh scripts/setup.sh
       - name: Install dependencies
+        env:
+          APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
         run: |
           npm ci
-          APT_FAST_DEB_CACHE="$RUNNER_TEMP/apt-fast-debs" \
-            PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only
+          PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only
           npx --no-install playwright install chromium-headless-shell
       - name: Lint manuscripts
         id: lint

@@ -37,12 +37,15 @@ jobs:
           version: '0.13.4'
           enable-cache: true
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Bootstrap apt-fast and Ubuntu mirrors
-        run: sudo bash scripts/ci/install-apt-fast.sh
+      - uses: ./.github/actions/apt-fast-cache
+        id: apt-cache
+        with:
+          scope: epub-smoke-${{ matrix.reader }}
       - name: Install browser OS dependencies with apt-fast
         if: matrix.browser != ''
         env:
           PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
+          APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
         run: bash scripts/ci/install-playwright-deps.sh --only imagemagick
       - name: Install Playwright browser
         if: matrix.browser != ''
@@ -51,8 +54,10 @@ jobs:
         run: npx --no-install playwright install "$PLAYWRIGHT_BROWSER"
       - name: Install MuPDF smoke dependencies
         if: matrix.reader == 'mupdf'
+        env:
+          APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
         run: |
-          sudo env APT_INSTALLER=apt-fast sh scripts/setup.sh --only imagemagick
+          sudo env APT_FAST_DEB_CACHE="$APT_FAST_DEB_CACHE" APT_INSTALLER=apt-fast sh scripts/setup.sh --only imagemagick
           uv sync --locked --only-group vrt
       - if: matrix.reader == 'chromium'
         run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts
