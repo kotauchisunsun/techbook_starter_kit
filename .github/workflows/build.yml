@@ -53,8 +53,10 @@ jobs:
           node-version: '24'
           check-latest: true
           cache: npm
+      - name: Bootstrap apt-fast and Ubuntu mirrors
+        run: sudo bash scripts/ci/install-apt-fast.sh
       - name: Install fonts and publication tools
-        run: sudo sh scripts/setup.sh
+        run: sudo env APT_INSTALLER=apt-fast sh scripts/setup.sh
       - name: Install dependencies
         run: |
           npm ci

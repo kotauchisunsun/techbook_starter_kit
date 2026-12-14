@@ -38,7 +38,6 @@ jobs:
           enable-cache: true
       - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Bootstrap apt-fast and Ubuntu mirrors
-        if: matrix.browser != ''
         run: sudo bash scripts/ci/install-apt-fast.sh
       - name: Install browser OS dependencies with apt-fast
         if: matrix.browser != ''
@@ -53,7 +52,7 @@ jobs:
       - name: Install MuPDF smoke dependencies
         if: matrix.reader == 'mupdf'
         run: |
-          sudo sh scripts/setup.sh --only imagemagick
+          sudo env APT_INSTALLER=apt-fast sh scripts/setup.sh --only imagemagick
           uv sync --locked --only-group vrt
       - if: matrix.reader == 'chromium'
         run: node --import tsx --test scripts/vrt/compare-epub-pages.test.ts
