@@ -58,7 +58,7 @@
     "textlint-filter-rule-allowlist": "4.0.0",
     "textlint-filter-rule-node-types": "1.1.0",
     "textlint-rule-preset-japanese": "10.1.0",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0"
   },
