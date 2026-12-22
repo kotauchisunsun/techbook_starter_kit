@@ -44,6 +44,7 @@
     "@types/hast": "3.0.5",
     "@types/mdast": "4.0.4",
     "@types/node": "26.6.12",
+    "@typescript/native": "npm:typescript@7.1.2",
     "@vivliostyle/vfm": "2.7.2",
     "epubjs": "0.3.93",
     "eslint": "10.17.0",
@@ -59,7 +60,7 @@
     "textlint-filter-rule-node-types": "1.1.0",
     "textlint-rule-preset-japanese": "10.1.0",
     "tsx": "4.23.16",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.76.0"
   },
   "overrides": {
