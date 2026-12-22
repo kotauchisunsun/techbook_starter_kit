@@ -143,7 +143,7 @@ test("ホスト側のレポート統合と代替処理はDocker出力に書き�
 test('描画ジョブの成果物を集約ジョブで取得し、tsxでレポートを統合する', () => {
   const setup = readFileSync('scripts/vrt/run-epub-vrt.sh', 'utf8');
   assert.ok(setup.indexOf('npm ci') < setup.indexOf('node --import tsx'));
-  const install = job.steps.findIndex(s => s.name === 'Install host report dependencies');
+  const install = job.steps.findIndex(s => s.uses === './.github/actions/npm-dependencies');
   const combine = job.steps.findIndex(s => s.name === 'Combine PDF and EPUB results');
   assert.ok(install >= 0 && install < combine);
   for (const [format, render] of [['pdf', pdfJob], ['epub', epubJob]] as const) {
@@ -157,7 +157,5 @@ test('描画ジョブの成果物を集約ジョブで取得し、tsxでレポ�
   const download = job.steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.ok(download >= 0 && download < combine);
   assert.match(JSON.stringify(job.steps[download].with), /vrt-input-\*/);
-  assert.equal(job.steps[install].run, 'npm ci');
-  assert.ok(job.steps.slice(0, install).some(s => s.uses?.startsWith('actions/setup-node@') && s.with['node-version'] === '24'));
   assert.match(job.steps[combine].run, /node --import tsx scripts\/vrt\/combine-vrt-reports\.ts/);
 });

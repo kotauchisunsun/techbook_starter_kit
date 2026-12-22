@@ -120,13 +120,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: '24'
-          check-latest: true
-          cache: npm
-      - name: Install host report dependencies
-        run: npm ci
+      - uses: ./.github/actions/npm-dependencies
       - name: Download PDF and EPUB results
         uses: actions/download-artifact@v8
         with:
