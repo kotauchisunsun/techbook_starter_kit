@@ -1,0 +1,32 @@
+name: Install cached npm dependencies
+description: Restore the exact installed dependency tree or install it from npm's download cache.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7.1.0
+      with:
+        node-version: '24'
+        check-latest: true
+        cache: npm
+    - name: Identify the npm runtime
+      id: runtime
+      shell: bash
+      run: |
+        source /etc/os-release
+        printf 'key=%s-%s-node%s-npm%s\n' "$ID" "$VERSION_ID" "$(node --version)" "$(npm --version)" >> "$GITHUB_OUTPUT"
+    - name: Restore installed dependencies
+      id: modules
+      uses: actions/cache/restore@v5
+      with:
+        path: node_modules
+        key: npm-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runtime.outputs.key }}-${{ hashFiles('package.json', 'package-lock.json', '.npmrc') }}
+    - name: Install npm dependencies on cache miss
+      if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --prefer-offline --no-audit --no-fund
+    - name: Save installed dependencies
+      if: steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: node_modules
+        key: ${{ steps.modules.outputs.cache-primary-key }}

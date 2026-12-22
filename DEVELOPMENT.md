@@ -43,6 +43,8 @@ Secret、Environment variable、`.env`、workflow 内の `env:`、ローカル�
 
 `actions/checkout`・`actions/setup-node`・`actions/github-script` などの Action 本体は、それぞれが内蔵する Node で動きます。`setup-node` が切り替えるのは後続の `run` コマンド用 Node であり、Action 内蔵の実行環境は変えません。VRT の信頼済みレポーターや成果物通知・清掃に使う `github-script@v9` も Node.js 24 を使います。Action の内部ランタイムを揃えるために旧版へ戻したり、書き込み権限を持つジョブへ npm 依存の導入を追加したりしません。
 
+CI のホスト側 npm 依存は共通 Action `.github/actions/npm-dependencies` で準備します。従来の npm ダウンロードキャッシュに加え、OS・CPU アーキテクチャ・Node.js/npm の実バージョン・`package.json`・`package-lock.json`・`.npmrc` が一致する `node_modules` を復元します。完全一致した場合のみ `npm ci` を省略し、不一致の場合は `npm ci --prefer-offline --no-audit --no-fund` を実行して直後に保存します。Playwright のブラウザーと OS 依存のインストール、型検査・テスト・ビルドはキャッシュの有無にかかわらず従来どおり実行します。Docker 内の依存ツリーとは共有しません。
+
 ### ランナーの選び方
 
 原則 `ubuntu-slim` を使います。通常ビルド、コード lint・テスト、`test-vrt`、通知・清掃は slim です。[slim は 1 CPU の非特権コンテナーで、実行上限は 15 分](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#single-cpu-runners)のため、これらの `timeout-minutes` も 15 以下にします。通常の出版ビルドと `test-vrt` は共通の apt-fast キャッシュを使います。ローカルの `scripts/setup.sh` の既定は `apt-get` です。

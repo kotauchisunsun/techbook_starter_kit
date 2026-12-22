@@ -13,12 +13,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: '24'
-          check-latest: true
-          cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: ./.github/actions/npm-dependencies
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.13.4'
@@ -39,16 +34,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: '24'
-          check-latest: true
-          cache: npm
+      - uses: ./.github/actions/npm-dependencies
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.13.4'
           enable-cache: true
-      - run: npm ci --prefer-offline --no-audit --no-fund
       - uses: ./.github/actions/apt-fast-cache
         id: apt-cache
         with:
@@ -83,22 +73,17 @@ jobs:
       CI: true
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: '24'
-          check-latest: true
-          cache: npm
       - uses: ./.github/actions/apt-fast-cache
         id: apt-cache
       - name: Install fonts and publication tools
         env:
           APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
         run: sudo env APT_FAST_DEB_CACHE="$APT_FAST_DEB_CACHE" APT_INSTALLER=apt-fast sh scripts/setup.sh
-      - name: Install dependencies
+      - uses: ./.github/actions/npm-dependencies
+      - name: Install Playwright dependencies
         env:
           APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
         run: |
-          npm ci
           PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only
           npx --no-install playwright install chromium-headless-shell
       - name: Lint manuscripts

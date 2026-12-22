@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import yaml from 'js-yaml';
-import type {Workflow} from './workflow-types.ts';
+import type {Workflow, Step} from './workflow-types.ts';
 
 const load = (file: string) => yaml.load(readFileSync(`.github/workflows/${file}.yml`, 'utf8')) as Workflow;
 const workflows = Object.fromEntries(readdirSync('.github/workflows').map(file => [file.replace(/\.yml$/, ''), load(file.replace(/\.yml$/, ''))]));
@@ -18,6 +18,11 @@ const writing: Record<string, string[]> = {
   'cleanup-pr-artifacts': ['cleanup'],
 };
 const gate = "vars.ENABLE_DEV == 'TRUE'";
+const npmActionPath = './.github/actions/npm-dependencies';
+type CacheStep = Step & {with: Step['with'] & {cache?: string; key?: string; 'restore-keys'?: string}};
+const npmAction = yaml.load(readFileSync('.github/actions/npm-dependencies/action.yml', 'utf8')) as {
+  runs: {using: string; steps: CacheStep[]};
+};
 
 // These expressions use string comparisons and boolean operators. GitHub's
 // string comparisons ignore case; normalize the variable to model that behavior.
@@ -100,7 +105,7 @@ test('ローカルnpmコマンドに保守フラグや無効時の成功扱い�
 test('テスト・出版ビルド・描画・Dockerの実行環境をNode.js 24系に統一する', () => {
   const jobs = Object.values(workflows).flatMap(workflow => Object.values(workflow.jobs));
   const steps = jobs.flatMap(job => job.steps);
-  const setup = steps.filter(step => step.uses?.startsWith('actions/setup-node@'));
+  const setup = [...steps, ...npmAction.runs.steps].filter(step => step.uses?.startsWith('actions/setup-node@'));
   assert.ok(setup.length > 0);
   for (const step of setup) {
     assert.equal(step.with['node-version'], '24');
@@ -132,5 +137,41 @@ test('Dockerが必要なジョブだけフルVMを使い、それ以外は15分�
       assert.equal(job['runs-on'], 'ubuntu-slim', `${file}: ${name}`);
       assert.ok(job['timeout-minutes'] <= 15, `${file}: ${name}`);
     }
+  }
+});
+
+
+test('ホスト側npm依存は共通Actionで完全一致時だけ再利用し、Docker内の依存は共有しない', () => {
+  const callers = Object.entries(workflows).flatMap(([file, workflow]) =>
+    Object.entries(workflow.jobs).filter(([, job]) => job.steps.some(step => step.uses === npmActionPath))
+      .map(([job]) => file + ':' + job));
+  assert.deepEqual(callers.sort(), [
+    'build:build', 'build:test', 'pr:build', 'pr:test', 'pr:test-vrt',
+    'visual-regression:visual-regression',
+  ]);
+  assert.equal(npmAction.runs.using, 'composite');
+  const [setup, runtime, restore, install, save] = npmAction.runs.steps;
+  assert.equal(setup.with.cache, 'npm');
+  assert.equal(runtime.id, 'runtime');
+  assert.match(runtime.run, /node --version/);
+  assert.match(runtime.run, /npm --version/);
+  assert.equal(restore.uses, 'actions/cache/restore@v5');
+  assert.equal(restore.with.path, 'node_modules');
+  assert.equal(restore.with['restore-keys'], undefined);
+  for (const key of ['runner.os', 'runner.arch', 'steps.runtime.outputs.key',
+    "'package.json'", "'package-lock.json'", "'.npmrc'"]) assert.ok(restore.with.key?.includes(key));
+  assert.equal(install.if, "steps.modules.outputs.cache-hit != 'true'");
+  assert.equal(install.run, 'npm ci --prefer-offline --no-audit --no-fund');
+  assert.equal(save.if, install.if);
+  assert.equal(save.uses, 'actions/cache/save@v5');
+  assert.equal(save.with.path, restore.with.path);
+  assert.equal(save.with.key, '${{ steps.modules.outputs.cache-primary-key }}');
+  for (const workflow of [workflows.build, workflows.pr]) {
+    const steps = workflow.jobs.build.steps;
+    const install = steps.findIndex(step => step.uses === npmActionPath);
+    const playwright = steps.findIndex(step => step.run?.includes('playwright install chromium-headless-shell'));
+    const build = steps.findIndex(step => step.run?.includes('npm run build:all'));
+    assert.ok(install >= 0 && install < playwright && playwright < build);
+    assert.equal(steps[playwright].if, undefined);
   }
 });
