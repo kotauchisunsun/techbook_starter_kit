@@ -1,49 +1,49 @@
 name: Restore apt-fast deb cache
-description: Bootstrap apt-fast and restore checksum-addressed Ubuntu deb archives.
+description: Restore the latest compatible checksum-addressed archives and bootstrap apt-fast.
 inputs:
-  key-files:
-    description: Workspace-relative paths or glob patterns for APT configuration, one per line.
-    required: false
-    default: |
-      scripts/setup.sh
-      scripts/ci/install-playwright-deps.sh
   scope:
-    description: Optional cache namespace for jobs that install different packages.
+    description: Cache namespace for jobs that install different packages.
     required: false
     default: publication
 outputs:
   cache-dir:
     description: Pass this directory to setup.sh via APT_FAST_DEB_CACHE.
     value: ${{ steps.prepare.outputs.cache-dir }}
-  cache-hit:
-    description: True if the exact archive cache key was restored.
-    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-prefix:
+    description: Prefix of the content-addressed cache key to save.
+    value: ${{ steps.prepare.outputs.prefix }}
+  restored-key:
+    description: The actual key matched by the restore action, if any.
+    value: ${{ steps.restore.outputs.cache-matched-key }}
 runs:
   using: composite
   steps:
-    - name: Bootstrap apt-fast and Ubuntu mirrors
-      shell: bash
-      run: sudo bash scripts/ci/install-apt-fast.sh
-    - name: Prepare APT cache key
+    - name: Prepare APT cache namespace
       id: prepare
       shell: bash
       env:
         CACHE_SCOPE: ${{ inputs.scope }}
         RUNNER_ARCH: ${{ runner.arch }}
       run: |
-        export LC_ALL=C
-        set -- /var/lib/apt/lists/*InRelease
-        test -f "$1"
         [[ "$CACHE_SCOPE" =~ ^[a-z0-9-]+$ ]]
         cache_dir="$RUNNER_TEMP/apt-fast-debs"
-        prefix="apt-fast-deb-v1-noble-$RUNNER_ARCH-$CACHE_SCOPE-"
         mkdir -p "$cache_dir"
-        printf 'cache-dir=%s\nprefix=%s\ndigest=%s\n' \
-          "$cache_dir" "$prefix" "$(sha256sum "$@" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-    - name: Cache apt-fast deb archives
+        # Keep the current job's requested hashes outside the restored archive.
+        : > "$cache_dir.used"
+        printf 'cache-dir=%s\nprefix=%s\nlegacy-prefix=%s\n' \
+          "$cache_dir" "apt-fast-deb-v2-noble-$RUNNER_ARCH-$CACHE_SCOPE-" \
+          "apt-fast-deb-v1-noble-$RUNNER_ARCH-$CACHE_SCOPE-" >> "$GITHUB_OUTPUT"
+    - name: Restore latest compatible apt-fast deb archives
       id: restore
-      uses: actions/cache@v5
+      uses: actions/cache/restore@v5
       with:
         path: ${{ steps.prepare.outputs.cache-dir }}
-        key: ${{ steps.prepare.outputs.prefix }}${{ steps.prepare.outputs.digest }}-${{ hashFiles(inputs.key-files) }}
-        restore-keys: ${{ steps.prepare.outputs.prefix }}
+        # The actual package set is only known after APT resolves the installs.
+        # Probe keys are never saved; restore by the stable namespace.
+        key: ${{ steps.prepare.outputs.prefix }}probe-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        restore-keys: |
+          ${{ steps.prepare.outputs.prefix }}
+          ${{ steps.prepare.outputs.legacy-prefix }}
+    - name: Bootstrap apt-fast and refresh signed Ubuntu indexes
+      shell: bash
+      run: sudo bash scripts/ci/install-apt-fast.sh
