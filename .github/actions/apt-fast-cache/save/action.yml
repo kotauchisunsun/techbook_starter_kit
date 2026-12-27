@@ -1,0 +1,44 @@
+name: Save apt-fast deb cache
+description: Save only the verified deb archives requested by all successful APT installs.
+inputs:
+  cache-dir:
+    description: Cache directory returned by the restore action.
+    required: true
+  cache-prefix:
+    description: Cache prefix returned by the restore action.
+    required: true
+  restored-key:
+    description: Key actually matched at restore time, empty on miss.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Finalize APT archive set
+      id: finalize
+      shell: bash
+      env:
+        CACHE_DIR: ${{ inputs.cache-dir }}
+        CACHE_PREFIX: ${{ inputs.cache-prefix }}
+        RESTORED_KEY: ${{ inputs.restored-key }}
+      run: |
+        digest=$(bash scripts/ci/apt-fast-deb-cache.sh finalize "$CACHE_DIR.used" "$CACHE_DIR")
+        if [[ -z "$digest" ]]; then
+          echo 'save=false' >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        key="$CACHE_PREFIX$digest"
+        printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+        if [[ "$key" == "$RESTORED_KEY" ]]; then
+          echo 'APT archive set unchanged; skip cache upload.'
+          echo 'save=false' >> "$GITHUB_OUTPUT"
+        else
+          echo 'APT archive set changed; save under content key.'
+          echo 'save=true' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Save current apt-fast deb archives
+      if: steps.finalize.outputs.save == 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ inputs.cache-dir }}
+        key: ${{ steps.finalize.outputs.key }}

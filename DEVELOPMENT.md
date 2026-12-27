@@ -47,7 +47,7 @@ CI のホスト側 npm 依存は共通 Action `.github/actions/npm-dependencies`
 
 ### ランナーの選び方
 
-原則 `ubuntu-slim` を使います。通常ビルド、コード lint・テスト、`test-vrt`、通知・清掃は slim です。[slim は 1 CPU の非特権コンテナーで、実行上限は 15 分](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#single-cpu-runners)のため、これらの `timeout-minutes` も 15 以下にします。通常の出版ビルドと `test-vrt` は共通の apt-fast キャッシュを使います。ローカルの `scripts/setup.sh` の既定は `apt-get` です。
+原則 `ubuntu-slim` を使います。通常ビルド、コード lint・テスト、`test-vrt`、通知・清掃は slim です。[slim は 1 CPU の非特権コンテナーで、実行上限は 15 分](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#single-cpu-runners)のため、これらの `timeout-minutes` も 15 以下にします。通常の出版ビルドと `test-vrt` は共通の apt-fast キャッシュを使います。同じ Ubuntu・CPU アーキテクチャ・用途の最新キャッシュを復元し、署名済みの最新 APT インデックスに対して SHA-256 を照合します。各インストールで要求した deb のハッシュをキャッシュヒット分も含めて記録し、すべての OS 依存のインストールが成功した直後に、その和集合だけを保存します。保存キーはソート・重複除去したハッシュ一覧の SHA-256 で、復元したキーと同じならアップロードを省略します。要求のない旧版 deb は保存前に削除し、APT が何も要求しなかった場合は空のキャッシュを保存しません。ローカルの `scripts/setup.sh` の既定は `apt-get` です。
 
 例外は Docker を使う `docker-build`（`ubuntu-latest`）と変更前後比較の `visual-regression`（`ubuntu-24.04`）です。slim は Docker-in-Docker に対応しないため、フル VM を維持します。長い原稿で通常ビルドや追加描画が 15 分を超える場合は、そのジョブだけフル VM へ変更してください。設定するタイムアウトだけを延長しても slim の上限は延びません。
 

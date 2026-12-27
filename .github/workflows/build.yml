@@ -53,9 +53,14 @@ jobs:
       - name: Install Playwright dependencies
         env:
           APT_FAST_DEB_CACHE: ${{ steps.apt-cache.outputs.cache-dir }}
-        run: |
-          PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only
-          npx --no-install playwright install chromium-headless-shell
+        run: PLAYWRIGHT_BROWSER=chromium-headless-shell bash scripts/ci/install-playwright-deps.sh --only
+      - uses: ./.github/actions/apt-fast-cache/save
+        with:
+          cache-dir: ${{ steps.apt-cache.outputs.cache-dir }}
+          cache-prefix: ${{ steps.apt-cache.outputs.cache-prefix }}
+          restored-key: ${{ steps.apt-cache.outputs.restored-key }}
+      - name: Install Playwright browser
+        run: npx --no-install playwright install chromium-headless-shell
       - name: Build and check PDF and EPUB
         run: |
           npm run build:all
